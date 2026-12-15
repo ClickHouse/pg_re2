@@ -58,7 +58,7 @@ $(EXTENSION)-$(DISTVERSION).zip:
 dist-test: $(EXTENSION)-$(DISTVERSION).zip
 	unzip $(EXTENSION)-$(DISTVERSION).zip
 	cd $(EXTENSION)-$(DISTVERSION)
-	make && make install && make installcheck
+	$(MAKE) && $(DIST_TEST_SUDO) $(MAKE) install && $(MAKE) installcheck
 
 .PHONY: apt-install-tools
 apt-install-tools:
