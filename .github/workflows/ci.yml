@@ -1,14 +1,13 @@
 name: ✅ CI
 on:
   push:
-    branches: ['*']
+    branches: [main, wip/**]
   pull_request:
-    branches: ['*']
   schedule:
-    - cron:  '0 12 10 * *' # Monthly at noon on the tenth
+    - cron:  '0 12 14 * *' # Monthly at noon on the 14th
 jobs:
   format:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: 🔎 Lint Code
     steps:
       - uses: actions/checkout@v7
@@ -17,15 +16,46 @@ jobs:
       - name: Check clang-format
         run: make lint22
 
+  matrix:
+    name: 📋 Generate Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Generate Matrix
+        id: matrix
+        uses: pgxn/matrix-action@v0
+        with:
+          min-version: 13
+          beta: true
+          deprecated: true
+          no-os: windows
+
   build:
+    name: ${{ matrix.pg.emoji }} ${{ matrix.pg.os }}/${{ matrix.pg.arch }} 🐘 v${{ matrix.pg.version }}
+    needs: matrix
+    runs-on: ${{ matrix.pg.runner }}
     strategy:
       fail-fast: false
       matrix:
-        pg: [19, 18, 17, 16, 15, 14, 13]
-    name: 🐘 PostgreSQL ${{ matrix.pg }}
-    runs-on: ubuntu-latest
-    container: pgxn/pgxn-tools
+        pg: ${{ fromJson(needs.matrix.outputs.matrix) }}
     steps:
-      - run: pg-start ${{ matrix.pg }} libre2-dev libicu-dev
       - uses: actions/checkout@v7
-      - run: pg-build-test
+      - uses: pgxn/postgres-action@v0
+        with:
+          version: ${{ matrix.pg.version }}
+          packages: ${{ case(matrix.pg.os == 'macos', 're2 icu4c@79', 'libre2-dev libicu-dev') }}
+      - run: make -j $(nproc) ${{ case(matrix.pg.os == 'macos', 'CPPFLAGS=-I/opt/homebrew/include CFLAGS=-I/opt/homebrew/include LDFLAGS=-L/opt/homebrew/lib', '' ) }}
+      - run: sudo make install
+      - run: make installcheck
+        id: test
+      - name: Show Diffs
+        if: failure() && steps.test.outcome == 'failure'
+        run: find . -name regression.diffs -exec cat {} +
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.test.outcome == 'failure'
+        with:
+          name: regression-${{ matrix.pg.os }}-${{ matrix.pg.arch }}-pg${{ matrix.pg.version }}
+          path: |
+            regression.diffs
+            results
